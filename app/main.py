@@ -23,17 +23,13 @@ if str(ROOT) not in sys.path:
 
 from src.coloring_euler import (
     greedy_coloring,
-    has_cycle,
     has_euler_circuit,
-    has_euler_path,
     is_bipartite,
 )
 from src.connectivity import (
     connected_components,
     count_triangles,
-    count_walks,
     global_clustering_coefficient,
-    warshall_transitive_closure,
 )
 from src.experiments import (
     run_er_connectivity_sweep,
@@ -42,18 +38,12 @@ from src.experiments import (
 from src.graph_core import Graph
 from src.random_graph_models import (
     binomial_degree_pmf,
-    degree_sequence,
-    er_connectivity_threshold,
-    expected_er_edges,
-    expected_rgg_degree,
-    handshaking_summary,
     poisson_degree_pmf,
 )
 from src.simulation import SimulationController
 from src.trees_and_paths import (
     kruskal_mst,
     largest_component_diameter,
-    prim_mst,
     shortest_path_dijkstra,
     shortest_path_unweighted,
 )
@@ -302,12 +292,6 @@ def _render_csv_bytes(graph: Graph, positions: np.ndarray) -> bytes:
     return buf.getvalue().encode("utf-8")
 
 
-def _show_doc_plot(filename: str, caption: str) -> None:
-    path = ROOT / "docs" / filename
-    if path.exists():
-        st.image(str(path), caption=caption, width="stretch")
-
-
 def main() -> None:
     st.set_page_config(
         page_title="Random Particle Generator — Discrete Math",
@@ -387,17 +371,12 @@ def main() -> None:
     avg_deg = float(np.mean(degs)) if n > 0 else 0.0
     clustering = global_clustering_coefficient(graph)
     triangles = count_triangles(graph)
-    bipartite, bip_colors = is_bipartite(graph)
+    bipartite, _ = is_bipartite(graph)
     eulerian = has_euler_circuit(graph)
-    euler_path = has_euler_path(graph)
     diameter = largest_component_diameter(graph, weighted=False) if n <= 200 else float("nan")
 
     tabs = st.tabs([
         "Live Simulation",
-        "Counting & Probability",
-        "Relations & Connectivity",
-        "Trees & Weighted Paths",
-        "Coloring & Euler Walks",
         "Discrete Math Experiments",
     ])
 
@@ -496,169 +475,9 @@ def main() -> None:
             plt.close(fig_a)
 
     # ------------------------------------------------------------------
-    # Tab 1: Member 1 — Counting & Probability
+    # Tab 1: Discrete Math Experiments
     # ------------------------------------------------------------------
     with tabs[1]:
-        st.header("Member 1: Counting & Probability on Graphs")
-        st.markdown(
-            "**Definition:** A finite simple graph $G = (V, E)$ has degree sequence "
-            "$d(G) = (\\deg(v_1), \\dots, \\deg(v_n))$ satisfying the Handshaking Lemma "
-            "$\\sum_{v \\in V} \\deg(v) = 2|E|$. In $G(n, p)$, $E[|E|] = \\binom{n}{2}p$ and "
-            "the connectivity threshold is $p^* = \\frac{\\ln n}{n}$. In $\\text{RGG}(N, r)$, "
-            "the infinite-plane expected degree is $(N - 1)\\pi r^2 / \\text{Area}$."
-        )
-        hs = handshaking_summary(graph)
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Sum of Degrees", hs["sum_degrees"])
-        c2.metric("2|E|", hs["two_e"])
-        c3.metric("Odd-Degree Vertices", hs["odd_degree_count"])
-        c4.metric(
-            "Theory E[deg]" if mode == "Geometric" else "Theory E[|E|]",
-            f"{expected_rgg_degree(n, radius):.2f}" if mode == "Geometric" else f"{expected_er_edges(n, p_er):.1f}",
-        )
-        st.caption(
-            f"Top-10 degrees: `{degree_sequence(graph)[:10]}` | "
-            f"ER threshold $p^* = \\ln(n)/n = {er_connectivity_threshold(n):.4f}$"
-        )
-
-        col_v1, col_e1 = st.columns(2)
-        with col_v1:
-            st.subheader("Live Degree Sequence & Binomial Fit")
-            max_d1 = int(np.max(degs)) if n > 0 else 0
-            k1 = np.arange(0, max_d1 + 2)
-            p_eff1 = avg_deg / max(1, n - 1)
-            fig_m1, ax_m1 = plt.subplots(figsize=(5.5, 3.6))
-            ax_m1.hist(degs, bins=np.arange(0, max_d1 + 2) - 0.5, density=True, alpha=0.65, color="#2563eb", label="Observed")
-            ax_m1.plot(k1, binomial_degree_pmf(k1, n, p_eff1), "o-", color="#dc2626", label="Binomial(n-1, p_eff)")
-            ax_m1.plot(k1, poisson_degree_pmf(k1, avg_deg), "s--", color="#059669", label="Poisson(lambda)")
-            ax_m1.set_xlabel("Degree k")
-            ax_m1.set_ylabel("Probability")
-            ax_m1.legend()
-            fig_m1.tight_layout()
-            st.pyplot(fig_m1)
-            plt.close(fig_m1)
-        with col_e1:
-            st.subheader("Experiment: Connectivity Threshold & Boundary Effect")
-            _show_doc_plot("exp_connectivity_threshold.png", "G(n, p) connectivity threshold vs p* = ln(n)/n")
-            _show_doc_plot("exp_expected_degree.png", "Measured mean degree vs (N-1)*pi*r^2/Area (boundary effect)")
-
-    # ------------------------------------------------------------------
-    # Tab 2: Member 2 — Relations & Connectivity
-    # ------------------------------------------------------------------
-    with tabs[2]:
-        st.header("Member 2: Relations, Equivalence & Connectivity")
-        st.markdown(
-            "**Definition:** Reachability $u \\sim v$ (\"there exists a walk from $u$ to $v$\") "
-            "is an **equivalence relation** (reflexive, symmetric, transitive) whose equivalence "
-            "classes are the connected components partitioning $V$. Matrix powers $(A^k)_{uv}$ count "
-            "walks of length $k$, and $\\frac{1}{6}\\operatorname{tr}(A^3)$ counts triangles."
-        )
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Components (Classes)", len(components))
-        c2.metric("Largest Component", max((len(c) for c in components), default=0))
-        c3.metric("Triangles tr(A^3)/6", triangles)
-        c4.metric("Global Clustering", f"{clustering:.3f}")
-
-        col_v2, col_e2 = st.columns(2)
-        with col_v2:
-            st.subheader("Live Warshall Transitive Closure & Walks A^2")
-            reach = warshall_transitive_closure(graph) if n <= 200 else None
-            a2 = count_walks(graph, 2)
-            fig_m2, (ax_r, ax_w) = plt.subplots(1, 2, figsize=(6.5, 3.2))
-            if reach is not None:
-                ax_r.imshow(reach.astype(int), cmap="Greens", interpolation="nearest")
-                ax_r.set_title("Transitive Closure R*")
-            else:
-                ax_r.text(0.5, 0.5, "N > 200", ha="center", va="center")
-            ax_w.imshow(a2, cmap="Purples", interpolation="nearest")
-            ax_w.set_title("2-Step Walks (A^2)")
-            fig_m2.tight_layout()
-            st.pyplot(fig_m2)
-            plt.close(fig_m2)
-        with col_e2:
-            st.subheader("Experiment: Giant Component Percolation")
-            _show_doc_plot("exp_giant_component.png", "Largest component fraction |C_max|/N vs radius r")
-
-    # ------------------------------------------------------------------
-    # Tab 3: Member 3 — Trees & Weighted Paths
-    # ------------------------------------------------------------------
-    with tabs[3]:
-        st.header("Member 3: Trees & Weighted Graph Algorithms")
-        st.markdown(
-            "**Definition:** A *tree* is a connected acyclic graph on $n$ vertices with exactly $n - 1$ edges. "
-            "By the **Cut Property**, Kruskal's algorithm (Union-Find) and Prim's algorithm find a "
-            "Minimum Spanning Tree (or Forest of $n - c$ edges for $c$ components). Dijkstra's algorithm "
-            "computes minimum-weight paths for non-negative edge weights."
-        )
-        prim_w, _ = prim_mst(graph)
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Kruskal MST Weight", f"{mst_weight:.2f}")
-        c2.metric("Prim MST Weight", f"{prim_w:.2f}")
-        c3.metric("MST Edges (n - c)", f"{len(mst_edges)} == {n - len(components)}")
-        c4.metric("Diameter (hops)", f"{diameter:.0f}" if not np.isnan(diameter) else ">200N")
-
-        col_v3, col_e3 = st.columns(2)
-        with col_v3:
-            st.subheader("Live MST & Shortest-Path Overlay")
-            fig_m3 = _build_plotly_canvas(
-                positions=positions,
-                graph=graph,
-                components=components,
-                coloring=coloring,
-                mst_edges=mst_edges,
-                path_nodes=path_nodes,
-                show_coloring=False,
-                show_mst=True,
-                show_path=show_path,
-            )
-            fig_m3.update_layout(height=380)
-            st.plotly_chart(fig_m3, width="stretch", key="m3_mst_plot")
-        with col_e3:
-            st.subheader("Experiment: Dynamic Graph Evolution Over Time")
-            _show_doc_plot("exp_time_series.png", "Evolution of |E_t|, components, and average degree")
-
-    # ------------------------------------------------------------------
-    # Tab 4: Member 4 — Coloring & Euler Walks
-    # ------------------------------------------------------------------
-    with tabs[4]:
-        st.header("Member 4: Graph Coloring & Special Walks")
-        st.markdown(
-            "**Definition:** A *proper coloring* assigns colors to $V$ so adjacent vertices differ; "
-            "greedy coloring uses at most $\\Delta(G) + 1$ colors. A graph is *bipartite* iff it is "
-            "2-colorable (no odd cycles). By **Euler's Theorem**, a connected graph has an Euler circuit "
-            "iff every vertex has even degree, and an Euler path iff 0 or 2 vertices have odd degree."
-        )
-        max_deg = int(np.max(degs)) if n > 0 else 0
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Colors Used", f"{len(set(coloring.values()))} <= {max_deg + 1}")
-        c2.metric("Bipartite (2-Colorable)", str(bipartite))
-        c3.metric("Has Cycle", str(has_cycle(graph)))
-        c4.metric("Euler Circuit / Path", f"{eulerian} / {euler_path}")
-
-        col_v4, col_e4 = st.columns(2)
-        with col_v4:
-            st.subheader("Live Greedy Vertex Coloring")
-            fig_m4 = _build_plotly_canvas(
-                positions=positions,
-                graph=graph,
-                components=components,
-                coloring=bip_colors if (bipartite and bip_colors is not None) else coloring,
-                mst_edges=None,
-                path_nodes=None,
-                show_coloring=True,
-                show_mst=False,
-                show_path=False,
-            )
-            fig_m4.update_layout(height=380)
-            st.plotly_chart(fig_m4, width="stretch", key="m4_color_plot")
-        with col_e4:
-            st.subheader("Experiment: Degree Parity & Distribution")
-            _show_doc_plot("exp_degree_distribution.png", "Empirical degree distribution vs Binomial & Poisson")
-
-    # ------------------------------------------------------------------
-    # Tab 5: Discrete Math Experiments
-    # ------------------------------------------------------------------
-    with tabs[5]:
         st.subheader("Monte Carlo Graph Theory Experiments")
         exp_n = st.slider("Experiment N", 30, 150, 80, 10)
         exp_trials = st.slider("Trials per point", 10, 50, 25, 5)
