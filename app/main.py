@@ -16,6 +16,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
+import streamlit.components.v1 as components
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -292,6 +293,99 @@ def _render_csv_bytes(graph: Graph, positions: np.ndarray) -> bytes:
     return buf.getvalue().encode("utf-8")
 
 
+def _render_aceternity_loader(text: str = "GENERATING GRAPH", height: int = 220) -> None:
+    """Render an HTML5 Canvas port of Aceternity UI's image-generation-loader."""
+    safe_text = text.upper().replace('"', "")
+    html = f"""
+    <div style="position:relative;width:100%;height:{height}px;border-radius:12px;overflow:hidden;
+                background:#0b1120;border:1px solid #1e293b;display:flex;align-items:center;justify-content:center;">
+      <canvas id="aceternity-loader" style="width:100%;height:100%;display:block;"></canvas>
+    </div>
+    <script>
+      (function() {{
+        const canvas = document.getElementById("aceternity-loader");
+        const ctx = canvas.getContext("2d");
+        const dpr = window.devicePixelRatio || 1;
+        const rect = canvas.getBoundingClientRect();
+        const W = Math.max(320, rect.width || 640);
+        const H = {height};
+        canvas.width = W * dpr;
+        canvas.height = H * dpr;
+        ctx.scale(dpr, dpr);
+
+        const cellSize = 5, gap = 2, step = cellSize + gap;
+        const bandHeight = 48, duration = 2600;
+        const cols = Math.floor(W / step);
+        const rows = Math.floor(H / step);
+
+        // Offscreen text mask
+        const maskCanvas = document.createElement("canvas");
+        maskCanvas.width = W;
+        maskCanvas.height = H;
+        const mctx = maskCanvas.getContext("2d");
+        mctx.fillStyle = "#ffffff";
+        mctx.font = "bold 24px ui-monospace, SFMono-Regular, Menlo, monospace";
+        mctx.textAlign = "center";
+        mctx.textBaseline = "middle";
+        mctx.fillText("{safe_text}", W / 2, H / 2);
+        const maskData = mctx.getImageData(0, 0, W, H).data;
+
+        function easeInOut(t) {{
+          return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+        }}
+
+        let start = performance.now();
+        function frame(now) {{
+          const elapsed = (now - start) % duration;
+          const progress = easeInOut(elapsed / duration);
+          const scanY = progress * (H + bandHeight) - bandHeight / 2;
+
+          ctx.clearRect(0, 0, W, H);
+          ctx.fillStyle = "#0b1120";
+          ctx.fillRect(0, 0, W, H);
+
+          for (let r = 0; r < rows; r++) {{
+            const cy = r * step + cellSize / 2;
+            const dist = Math.abs(cy - scanY);
+            const inBand = dist <= bandHeight;
+            for (let c = 0; c < cols; c++) {{
+              const cx = c * step + cellSize / 2;
+              const px = Math.min(W - 1, Math.floor(cx));
+              const py = Math.min(H - 1, Math.floor(cy));
+              const isText = maskData[(py * W + px) * 4 + 3] > 80;
+
+              let alpha = 0.08;
+              let scale = 1.0;
+              if (cy < scanY) {{
+                alpha = isText ? 0.85 : 0.22;
+              }}
+              if (inBand) {{
+                const bandFactor = 1.0 - dist / bandHeight;
+                const shimmer = 0.5 + 0.5 * Math.sin(now * 0.012 + c * 0.35 + r * 0.25);
+                alpha = Math.min(1.0, (isText ? 0.95 : 0.35) + bandFactor * 0.65 * shimmer);
+                scale = 1.0 + 0.35 * bandFactor * shimmer;
+              }} else if (isText) {{
+                alpha = Math.max(alpha, 0.45);
+              }}
+
+              const s = cellSize * scale;
+              const ox = cx - s / 2;
+              const oy = cy - s / 2;
+              ctx.fillStyle = isText
+                ? `rgba(147, 197, 253, ${{alpha.toFixed(3)}})`
+                : `rgba(59, 130, 246, ${{alpha.toFixed(3)}})`;
+              ctx.fillRect(ox, oy, s, s);
+            }}
+          }}
+          requestAnimationFrame(frame);
+        }}
+        requestAnimationFrame(frame);
+      }})();
+    </script>
+    """
+    components.html(html, height=height + 4)
+
+
 def main() -> None:
     st.set_page_config(
         page_title="Random Particle Generator — Discrete Math",
@@ -402,7 +496,7 @@ def main() -> None:
             )
             st.plotly_chart(fig_canvas, width="stretch")
 
-            exp_c1, exp_c2 = st.columns(2)
+            exp_c1, exp_c2, exp_c3 = st.columns(3)
             exp_c1.download_button(
                 "Export Edge List (CSV)",
                 data=_render_csv_bytes(graph, positions),
@@ -419,6 +513,12 @@ def main() -> None:
                 file_name=f"graph_step_{ctrl.step_count}.png",
                 mime="image/png",
             )
+            if exp_c3.button("Preview Scan Loader", use_container_width=True):
+                loader_ph = st.empty()
+                with loader_ph.container():
+                    _render_aceternity_loader("GENERATING GRAPH", height=200)
+                time.sleep(2.6)
+                loader_ph.empty()
 
         with right_col:
             st.subheader("Graph Statistics")
@@ -482,9 +582,12 @@ def main() -> None:
         exp_n = st.slider("Experiment N", 30, 150, 80, 10)
         exp_trials = st.slider("Trials per point", 10, 50, 25, 5)
         if st.button("Run Connectivity & Percolation Experiments"):
-            with st.spinner("Running Monte Carlo trials..."):
-                er_res = run_er_connectivity_sweep(n=exp_n, trials=exp_trials, seed=seed)
-                rgg_res = run_rgg_connectivity_and_percolation(n=exp_n, trials=exp_trials, seed=seed)
+            loader_slot = st.empty()
+            with loader_slot.container():
+                _render_aceternity_loader("RUNNING MONTE CARLO SWEEP", height=220)
+            er_res = run_er_connectivity_sweep(n=exp_n, trials=exp_trials, seed=seed)
+            rgg_res = run_rgg_connectivity_and_percolation(n=exp_n, trials=exp_trials, seed=seed)
+            loader_slot.empty()
 
             ec1, ec2 = st.columns(2)
             with ec1:
